@@ -120,3 +120,6 @@ textarea.log {
 }
 .stat strong { display: block; font-size: 20px; color: var(--ink); }
 .footer-note { margin-top: 24px; font-size: 12px; }
+.guide h3 { margin-top: 18px; }
+.guide ul { color: var(--muted); line-height: 1.45; }
+.guide code { font-size: 12px; }
