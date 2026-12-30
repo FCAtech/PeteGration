@@ -11,8 +11,8 @@ export async function POST(request, { params }) {
   const mode = body.mode === "full" ? "full" : "prestage";
   const project = (await sql("select * from projects where id = $1", [projectId]))[0];
   if (!project) return json({ error: "That project was not found.", fix: "Open the project again." }, 404);
-  if (project.source_type !== "microsoft365") {
-    return json({ error: "This source cannot be copied yet.", fix: "Use a Microsoft 365 source for this version. On-premises Exchange and IMAP come next." }, 400);
+  if (!["microsoft365", "exchange", "imap"].includes(project.source_type)) {
+    return json({ error: "This source cannot be copied.", fix: "Choose Microsoft 365, on-premises Exchange, or IMAP as the source." }, 400);
   }
   const maps = await sql("select source_email, dest_email from user_maps where project_id = $1", [projectId]);
   if (maps.length === 0) return json({ error: "No users are mapped.", fix: "Map each source email to a destination email, then start the run." }, 400);

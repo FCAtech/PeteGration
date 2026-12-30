@@ -2,9 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import StatsPanel from "../../stats-panel.js";
+
+const SOURCE_LABEL = {
+  microsoft365: "Microsoft 365",
+  exchange: "On-premises Exchange",
+  imap: "IMAP",
+};
 
 function Mark({ status }) {
-  return <span className={`mark ${status === "ok" ? "ok" : status === "bad" ? "bad" : ""}`} />;
+  return <span className={`mark ${status === "ok" ? "ok" : status === "bad" ? "bad" : ""}`} aria-label={status === "ok" ? "Connected" : status === "bad" ? "Failed" : "Not checked"} />;
 }
 
 export default function ProjectPage() {
@@ -14,6 +21,8 @@ export default function ProjectPage() {
   const [error, setError] = useState("");
   const [job, setJob] = useState(null);
   const [logs, setLogs] = useState({ progressLog: "", errorLog: "", job: null });
+  const [stats, setStats] = useState(null);
+  const [statsBusy, setStatsBusy] = useState(false);
 
   async function load() {
     const response = await fetch(`/api/projects/${id}`);
@@ -44,15 +53,31 @@ export default function ProjectPage() {
   async function saveConnection(side, event) {
     event.preventDefault();
     const form = new FormData(event.target);
+    const sourceType = data.project.source_type;
+    const payload = side === "destination" || sourceType === "microsoft365"
+      ? {
+          side,
+          tenantId: form.get("tenantId"),
+          clientId: form.get("clientId"),
+          clientSecret: form.get("clientSecret"),
+        }
+      : sourceType === "exchange"
+        ? {
+            side,
+            ewsUrl: form.get("ewsUrl"),
+            username: form.get("username"),
+            password: form.get("password"),
+          }
+        : {
+            side,
+            host: form.get("host"),
+            port: form.get("port"),
+            useSsl: form.get("useSsl") === "on",
+          };
     const response = await fetch(`/api/projects/${id}/connection`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        side,
-        tenantId: form.get("tenantId"),
-        clientId: form.get("clientId"),
-        clientSecret: form.get("clientSecret"),
-      }),
+      body: JSON.stringify(payload),
     });
     const body = await response.json();
     if (!response.ok) setError(`${body.error} ${body.fix || ""}`);
@@ -74,6 +99,24 @@ export default function ProjectPage() {
     await load();
   }
 
+  async function saveImapSecret(email, event) {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const response = await fetch(`/api/projects/${id}/users`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email,
+        username: form.get("username"),
+        password: form.get("password"),
+      }),
+    });
+    const body = await response.json();
+    if (!response.ok) setError(`${body.error} ${body.fix || ""}`);
+    else setError("");
+    await load();
+  }
+
   async function discoverSource() {
     setError("");
     const response = await fetch(`/api/projects/${id}/discover`, { method: "POST" });
@@ -81,6 +124,7 @@ export default function ProjectPage() {
     if (!response.ok) {
       setError(`${body.error} ${body.fix || ""}`);
       await loadLogs();
+      await load();
       return;
     }
     await load();
@@ -153,12 +197,32 @@ export default function ProjectPage() {
     navigator.clipboard.writeText(text || "");
   }
 
+  function downloadLog(kind, format) {
+    const jobId = logs.job?.id ? `&job=${encodeURIComponent(logs.job.id)}` : "";
+    window.location.href = `/api/projects/${id}/logs?download=${kind}&format=${format}${jobId}`;
+  }
+
+  async function showStats() {
+    setStatsBusy(true);
+    const response = await fetch(`/api/projects/${id}/stats`);
+    const body = await response.json();
+    setStatsBusy(false);
+    if (!response.ok) {
+      setError(body.error || "Could not load savings.");
+      return;
+    }
+    setStats(body);
+  }
+
   function transferSummary() {
     const current = logs.job;
     if (!current) return "No transfer has started.";
     const done = Number(current.bytes_done) || 0;
     const total = Number(current.bytes_total) || 0;
     const mb = (value) => value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : value < 1024 * 1024 * 1024 ? `${(value / (1024 * 1024)).toFixed(1)} MB` : `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (data.project.source_type === "imap") {
+      return `${mb(done)} transferred. IMAP does not report mailbox size, so the percentage is unavailable.`;
+    }
     if (!total) return `${mb(done)} transferred. Source size is not available yet, so there is no percentage.`;
     return `${mb(done)} transferred of ${mb(total)} (${Math.min(100, (done / total) * 100).toFixed(1)}%).`;
   }
@@ -167,16 +231,78 @@ export default function ProjectPage() {
 
   const sideUsers = (data.users || []).filter((user) => user.side === tab);
   const connection = (data.connections || []).find((item) => item.side === (tab === "destination" ? "destination" : "source"));
+  const sourceType = data.project.source_type;
+
+  function connectionForm(side) {
+    if (side === "destination" || sourceType === "microsoft365") {
+      return (
+        <form className="stack" onSubmit={(event) => saveConnection(side, event)}>
+          <p>Create an app registration in this tenant, grant admin consent, then paste the IDs. The secret is stored for this customer only and is not shown again.</p>
+          <div className="fields">
+            <label>Tenant ID
+              <input name="tenantId" placeholder="Tenant ID" defaultValue={connection?.tenant_id || ""} />
+            </label>
+            <label>Client ID
+              <input name="clientId" placeholder="Client ID" defaultValue={connection?.client_id || ""} />
+            </label>
+            <label>Client secret
+              <input name="clientSecret" type="password" placeholder={connection?.has_secret ? "Secret saved" : "Client secret"} />
+            </label>
+          </div>
+          <div><button type="submit">Save connection</button></div>
+        </form>
+      );
+    }
+    if (sourceType === "exchange") {
+      return (
+        <form className="stack" onSubmit={(event) => saveConnection(side, event)}>
+          <p>On-premises Exchange uses an EWS URL and an account that can read the mailboxes. The password is stored for this customer only and is not shown again.</p>
+          <div className="fields">
+            <label>EWS URL
+              <input name="ewsUrl" placeholder="https://mail.example.com/EWS/Exchange.asmx" defaultValue={connection?.host || ""} />
+            </label>
+            <label>Username
+              <input name="username" placeholder="DOMAIN\\migrate or migrate@example.com" defaultValue={connection?.username || ""} />
+            </label>
+            <label>Password
+              <input name="password" type="password" placeholder={connection?.has_secret ? "Password saved" : "Password"} />
+            </label>
+          </div>
+          <div><button type="submit">Save connection</button></div>
+        </form>
+      );
+    }
+    return (
+      <form className="stack" onSubmit={(event) => saveConnection(side, event)}>
+        <p>IMAP uses a server name and port. Each mailbox password is saved on that user’s row. IMAP cannot list mailboxes, so addresses stay manual.</p>
+        <div className="fields">
+          <label>IMAP server
+            <input name="host" placeholder="imap.example.com" defaultValue={connection?.host || ""} />
+          </label>
+          <label>Port
+            <input name="port" type="number" placeholder="993" defaultValue={connection?.port || 993} />
+          </label>
+          <label>TLS
+            <select name="useSsl" defaultValue={connection?.use_ssl === false ? "off" : "on"}>
+              <option value="on">Use TLS</option>
+              <option value="off">No TLS</option>
+            </select>
+          </label>
+        </div>
+        <div><button type="submit">Save connection</button></div>
+      </form>
+    );
+  }
 
   return (
     <main>
       <p><a href={`/customers/${data.customer.id}`}>{data.customer.name}</a></p>
       <h1>{data.project.name}</h1>
-      <p>
-        Source: {data.project.source_type}. Destination: Microsoft 365.
-        {data.project.source_type === "microsoft365" ? ` OneDrive is ${data.project.include_onedrive ? "included" : "off"}.` : ""}
+      <p className="lede">
+        Source: {SOURCE_LABEL[sourceType] || sourceType}. Destination: Microsoft 365.
+        {sourceType === "microsoft365" ? ` OneDrive is ${data.project.include_onedrive ? "included" : "off"}.` : " This source does not include OneDrive."}
       </p>
-      {data.project.source_type === "microsoft365" ? (
+      {sourceType === "microsoft365" ? (
         <button
           className="secondary"
           onClick={async () => {
@@ -199,54 +325,75 @@ export default function ProjectPage() {
       {error ? <p className="error">{error}</p> : null}
 
       {tab === "source" || tab === "destination" ? (
-        <section className="card">
+        <section className="card stack">
           <h2>{tab === "source" ? "Source" : "Destination"}</h2>
-          <p>Create an app registration in this tenant, grant admin consent, then paste the IDs. The secret is stored for this customer only and is not shown again.</p>
-          <form onSubmit={(event) => saveConnection(tab, event)}>
+          {connectionForm(tab)}
+          {tab === "source" && sourceType === "microsoft365" ? (
             <div className="row">
-              <input name="tenantId" placeholder="Tenant ID" defaultValue={connection?.tenant_id || ""} />
-              <input name="clientId" placeholder="Client ID" defaultValue={connection?.client_id || ""} />
-              <input name="clientSecret" type="password" placeholder={connection?.has_secret ? "Secret saved" : "Client secret"} />
-              <button type="submit">Save connection</button>
-            </div>
-          </form>
-          {tab === "source" && data.project.source_type === "microsoft365" ? (
-            <div className="row" style={{ marginTop: 8 }}>
               <button onClick={discoverSource}>Find source mailboxes</button>
               <span>Loads user mailboxes and shared mailboxes from the source tenant.</span>
             </div>
           ) : null}
-          {tab === "source" && data.project.source_type === "imap" ? (
-            <p>IMAP cannot list mailboxes. Add each source address. Add the destination address separately if it is different.</p>
+          {tab === "source" && sourceType === "exchange" ? (
+            <div className="stack">
+              <div className="row">
+                <button onClick={discoverSource}>Find source mailboxes</button>
+                <span>Asks the Exchange server for a mailbox list when the account is allowed to list them.</span>
+              </div>
+              {connection?.discover_note ? <p className="note">{connection.discover_note}</p> : <p>If listing is not available, add each source address by hand.</p>}
+            </div>
           ) : null}
-          <form onSubmit={(event) => addUsers(tab, event)}>
-            <textarea name="emails" rows={4} placeholder="One email address per line" style={{ width: "100%", marginTop: 8 }} />
-            <button type="submit">Add addresses</button>
+          {tab === "source" && sourceType === "imap" ? (
+            <p className="note">IMAP cannot list mailboxes. Add each source address. Add the destination address separately if it is different. IMAP carries mail only.</p>
+          ) : null}
+          <form className="stack" onSubmit={(event) => addUsers(tab, event)}>
+            <label>Mailbox addresses
+              <textarea name="emails" rows={4} placeholder="One email address per line" />
+            </label>
+            <div><button type="submit">Add addresses</button></div>
           </form>
-          <div className="row" style={{ marginTop: 8 }}>
+          <div className="row">
             <button onClick={() => confirmSide(tab)}>Confirm connection</button>
           </div>
           <ul className="list">
             {sideUsers.map((user) => (
               <li key={user.email}>
-                <span>
-                  <Mark status={user.status} />
-                  <input
-                    defaultValue={user.email}
-                    aria-label={`${tab} email`}
-                    onBlur={(event) => saveEmail(tab, user.email, event.target.value.trim().toLowerCase())}
-                  />
-                  {user.display_name ? ` ${user.display_name}` : ""}
-                  {user.mailbox_kind === "shared" ? " · shared" : ""}
-                </span>
-                {user.status === "bad" ? <span><span className="error">{user.error_what}</span> <span className="fix">{user.error_fix}</span></span> : null}
+                <div className="user-row">
+                  <div className="user-main">
+                    <Mark status={user.status} />
+                    <input
+                      defaultValue={user.email}
+                      aria-label={`${tab} email`}
+                      onBlur={(event) => saveEmail(tab, user.email, event.target.value.trim().toLowerCase())}
+                    />
+                    {user.display_name ? <span>{user.display_name}</span> : null}
+                    {user.mailbox_kind === "shared" ? <span>shared</span> : null}
+                  </div>
+                  {tab === "source" && sourceType === "imap" ? (
+                    <form className="fields" onSubmit={(event) => saveImapSecret(user.email, event)}>
+                      <label>IMAP username
+                        <input name="username" defaultValue={user.source_username || user.email} />
+                      </label>
+                      <label>IMAP password
+                        <input name="password" type="password" placeholder={user.has_password ? "Password saved" : "Password"} />
+                      </label>
+                      <div><button type="submit" className="secondary">Save mailbox password</button></div>
+                    </form>
+                  ) : null}
+                  {user.note ? <p className="note">{user.note}</p> : null}
+                  {user.status === "bad" ? <span><span className="error">{user.error_what}</span> <span className="fix">{user.error_fix}</span></span> : null}
+                </div>
               </li>
             ))}
           </ul>
           <h2>Error log</h2>
-          <p>Copy this log and paste it when you ask for help. Secrets and tokens are removed.</p>
+          <p>Copy this log or download it when you ask for help. Secrets and tokens are removed.</p>
           <textarea className="log" readOnly rows={8} value={logs.errorLog} />
-          <button className="secondary" onClick={() => copyText(logs.errorLog)}>Copy error log</button>
+          <div className="log-actions">
+            <button className="secondary" onClick={() => copyText(logs.errorLog)}>Copy error log</button>
+            <button className="secondary" onClick={() => downloadLog("error", "csv")}>Download error log CSV</button>
+            <button className="secondary" onClick={() => downloadLog("error", "txt")}>Download error log text</button>
+          </div>
         </section>
       ) : null}
 
@@ -280,33 +427,48 @@ export default function ProjectPage() {
       ) : null}
 
       {tab === "run" ? (
-        <section className="card">
-          <h2>Run</h2>
-          <p>Pre-stage copies mail, contacts, and calendar items last changed more than 30 days ago, and OneDrive files when OneDrive is included. Full copies what is current and skips items that have not changed.</p>
-          <div className="row">
-            <button onClick={() => startJob("prestage")}>Pre-stage</button>
-            <button onClick={() => startJob("full")}>Full</button>
-          </div>
-          {job ? (
-            <ul className="list">
-              {(job.users || []).map((user) => (
-                <li key={user.source_email}>
-                  <span>{user.source_email} → {user.dest_email}</span>
-                  <span>{user.status}. Copied {user.copied}. Failed {user.failed}. {user.error_what} {user.error_fix}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <p>{transferSummary()}</p>
-          <h2>Transfer log</h2>
-          <p>Updates about every 15 seconds while a copy runs, with the bytes transferred and the percentage when the source size is known.</p>
-          <textarea className="log" readOnly rows={8} value={logs.progressLog} />
-          <button className="secondary" onClick={() => copyText(logs.progressLog)}>Copy transfer log</button>
-          <h2>Error log</h2>
-          <p>Verbose errors for support. Secrets and tokens are removed. Copy this log and paste it when you ask for help.</p>
-          <textarea className="log" readOnly rows={10} value={logs.errorLog} />
-          <button className="secondary" onClick={() => copyText(logs.errorLog)}>Copy error log</button>
-        </section>
+        <>
+          <section className="card stack">
+            <h2>Run</h2>
+            <p>
+              {sourceType === "imap"
+                ? "Pre-stage copies IMAP mail last changed more than 30 days ago. Full copies current mail and skips unchanged messages. Contacts and calendar are not on the IMAP source, so a user is not marked done after mail copy."
+                : "Pre-stage copies mail, contacts, and calendar items last changed more than 30 days ago, and OneDrive files when OneDrive is included. Full copies what is current and skips items that have not changed."}
+            </p>
+            <div className="row">
+              <button onClick={() => startJob("prestage")}>Pre-stage</button>
+              <button onClick={() => startJob("full")}>Full</button>
+            </div>
+            {job ? (
+              <ul className="list">
+                {(job.users || []).map((user) => (
+                  <li className="run-row" key={user.source_email}>
+                    <span>{user.source_email} → {user.dest_email}</span>
+                    <span>{user.status}. Copied {user.copied}. Failed {user.failed}. {user.error_what} {user.error_fix}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <p>{transferSummary()}</p>
+            <h2>Transfer log</h2>
+            <p>Updates about every 15 seconds while a copy runs, with the bytes transferred and the percentage when the source size is known.</p>
+            <textarea className="log" readOnly rows={8} value={logs.progressLog} />
+            <div className="log-actions">
+              <button className="secondary" onClick={() => copyText(logs.progressLog)}>Copy transfer log</button>
+              <button className="secondary" onClick={() => downloadLog("progress", "csv")}>Download transfer log CSV</button>
+              <button className="secondary" onClick={() => downloadLog("progress", "txt")}>Download transfer log text</button>
+            </div>
+            <h2>Error log</h2>
+            <p>Verbose errors for support. Secrets and tokens are removed. Copy this log or download it when you ask for help.</p>
+            <textarea className="log" readOnly rows={10} value={logs.errorLog} />
+            <div className="log-actions">
+              <button className="secondary" onClick={() => copyText(logs.errorLog)}>Copy error log</button>
+              <button className="secondary" onClick={() => downloadLog("error", "csv")}>Download error log CSV</button>
+              <button className="secondary" onClick={() => downloadLog("error", "txt")}>Download error log text</button>
+            </div>
+          </section>
+          <StatsPanel stats={stats} onShow={showStats} busy={statsBusy} />
+        </>
       ) : null}
     </main>
   );
