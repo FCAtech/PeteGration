@@ -22,15 +22,17 @@ This version copies Microsoft 365, on-premises Exchange, and IMAP into Microsoft
 
 ## Connections
 
-Use a separate app registration in each Microsoft 365 tenant. Save the destination registration on the Destination tab. A Global Admin grants admin consent. The client secret is stored for that customer and is not shown again.
+<a id="microsoft-365-app-setup"></a>
 
-A Microsoft 365 source uses the same tenant ID, client ID, and client secret fields.
+### Microsoft 365 app setup
 
-An on-premises Exchange source uses the EWS URL, a username, and that account’s password. The password is stored encrypted and is not shown again.
+Create a separate app registration in the source tenant and in the destination tenant. Save the source registration on the Microsoft 365 Source tab. Save the destination registration on the Destination tab. The two registrations can rotate secrets independently.
 
-An IMAP source uses the server name, port, and whether the server uses TLS. Each mailbox has its own username and password. Those passwords are stored encrypted and are not shown again.
+Use application permissions, not delegated user permissions, plus a client secret.
 
-Permissions for Microsoft 365:
+A Global Admin grants admin consent once. The migration does not sign in as each mailbox user, and it does not need an admin account that has been given mailbox access to every mailbox. Microsoft 365 migration runs with Graph application permissions and a client secret.
+
+Application permissions required by this app:
 
 - `User.Read.All`
 - `MailboxSettings.Read`
@@ -41,6 +43,21 @@ Permissions for Microsoft 365:
 - `MailboxItem.ImportExport.All` on the destination
 - `Files.Read.All` on the source when OneDrive is included
 - `Files.ReadWrite.All` on the destination when OneDrive is included
+- `Mail.ReadWrite` on the destination when the source is Exchange or IMAP, because those copies write mail with the Graph mail API
+
+After the app exists and the client ID is saved, the operator can open the Microsoft admin-consent page for that tenant and client ID. The Source tab and the Destination tab build that link only from the tenant ID and client ID the operator saved:
+
+`https://login.microsoftonline.com/{tenant-id}/adminconsent?client_id={client-id}`
+
+The link grants consent. It does not create the app registration, and it does not create or return the client secret.
+
+Microsoft shows a client secret only when the admin creates it. This app cannot register the app and capture the secret by itself. Paste the secret into the connection screen after the admin creates it. The secret is stored encrypted for that customer and is not shown again.
+
+### Exchange and IMAP
+
+An on-premises Exchange source uses the EWS URL and one service account. One service account is enough when that account has ApplicationImpersonation. Each user’s password is not required. Confirm opens each mailbox with EWS impersonation. If the account can open only some mailboxes, confirm fails on the others and says to grant ApplicationImpersonation for those mailboxes. The service-account password is stored encrypted and is not shown again. This app does not ask for every Exchange user’s password.
+
+An IMAP source uses the server name, port, and whether the server uses TLS. Each mailbox row asks for that user’s username and password. Confirm signs in with those credentials. Those passwords are stored encrypted and are not shown again.
 
 ## Mailboxes and addresses
 
@@ -50,13 +67,13 @@ On an Exchange source, **Find source mailboxes** asks the server for a list when
 
 Source and destination addresses can be edited. They do not have to match. On Map, type the destination address even when it differs from the source. Mapping a destination address adds it to the destination list.
 
-IMAP cannot list mailboxes. Enter each IMAP source address by hand, save that mailbox username and password, and enter the destination address separately when it is different. IMAP carries mail only. Contacts and calendar still need a source that holds them. If that source is missing, the user row says so and the user is not marked done.
+IMAP cannot list mailboxes. Enter each IMAP source address by hand, save that mailbox’s own username and password, and enter the destination address separately when it is different. IMAP carries mail only. Contacts and calendar still need a source that holds them. If that source is missing, the user row says so and the user is not marked done.
 
 ## Confirm
 
 Confirm checks the source and the destination. Each address gets a green or red mark. A red mark shows what failed and what to do.
 
-Confirm opens the mailbox and checks mail, contacts, and calendar when the source has them. When OneDrive is included, it also checks the OneDrive. IMAP confirm signs in and opens the inbox, then notes that contacts and calendar are not on that source.
+Confirm opens the mailbox and checks mail, contacts, and calendar when the source has them. When OneDrive is included, it also checks the OneDrive. Exchange confirm uses the saved service account and impersonation. IMAP confirm signs in with that mailbox username and password and opens the inbox, then notes that contacts and calendar are not on that source.
 
 ## Pre-stage and Full
 

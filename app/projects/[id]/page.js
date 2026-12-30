@@ -235,9 +235,12 @@ export default function ProjectPage() {
 
   function connectionForm(side) {
     if (side === "destination" || sourceType === "microsoft365") {
+      const consent = connection?.tenant_id && connection?.client_id
+        ? `https://login.microsoftonline.com/${encodeURIComponent(connection.tenant_id)}/adminconsent?client_id=${encodeURIComponent(connection.client_id)}`
+        : "";
       return (
-        <form className="stack" onSubmit={(event) => saveConnection(side, event)}>
-          <p>Create an app registration in this tenant, grant admin consent, then paste the IDs. The secret is stored for this customer only and is not shown again.</p>
+        <form key={`${side}-${connection?.tenant_id || ""}-${connection?.client_id || ""}-${connection?.has_secret ? "saved" : "new"}`} className="stack" onSubmit={(event) => saveConnection(side, event)}>
+          <p>Create a separate app registration in this tenant. Use application permissions and a client secret, not delegated user permissions. A Global Admin grants admin consent once. The secret is stored for this customer only and is not shown again.</p>
           <div className="fields">
             <label>Tenant ID
               <input name="tenantId" placeholder="Tenant ID" defaultValue={connection?.tenant_id || ""} />
@@ -247,16 +250,25 @@ export default function ProjectPage() {
             </label>
             <label>Client secret
               <input name="clientSecret" type="password" placeholder={connection?.has_secret ? "Secret saved" : "Client secret"} />
+              <a href="/guide#microsoft-365-app-setup">Microsoft 365 app setup instructions</a>
             </label>
           </div>
+          {consent ? (
+            <p>
+              <a href={consent} target="_blank" rel="noreferrer">Open the Microsoft admin-consent page for the saved tenant ID and client ID</a>
+              . That page grants consent. It does not create the app registration, and it does not create or return the client secret.
+            </p>
+          ) : (
+            <p>Save the tenant ID and client ID first. The admin-consent link is built only from those saved values.</p>
+          )}
           <div><button type="submit">Save connection</button></div>
         </form>
       );
     }
     if (sourceType === "exchange") {
       return (
-        <form className="stack" onSubmit={(event) => saveConnection(side, event)}>
-          <p>On-premises Exchange uses an EWS URL and an account that can read the mailboxes. The password is stored for this customer only and is not shown again.</p>
+        <form key={`${side}-${connection?.host || ""}-${connection?.username || ""}-${connection?.has_secret ? "saved" : "new"}`} className="stack" onSubmit={(event) => saveConnection(side, event)}>
+          <p>One Exchange service account is enough when that account has ApplicationImpersonation. Each user’s password is not required. Confirm opens each mailbox as that user. If the account can open only some mailboxes, confirm fails on the others and says to grant ApplicationImpersonation for those mailboxes. The service-account password is stored for this customer only and is not shown again.</p>
           <div className="fields">
             <label>EWS URL
               <input name="ewsUrl" placeholder="https://mail.example.com/EWS/Exchange.asmx" defaultValue={connection?.host || ""} />
@@ -273,8 +285,8 @@ export default function ProjectPage() {
       );
     }
     return (
-      <form className="stack" onSubmit={(event) => saveConnection(side, event)}>
-        <p>IMAP uses a server name and port. Each mailbox password is saved on that user’s row. IMAP cannot list mailboxes, so addresses stay manual.</p>
+      <form key={`${side}-${connection?.host || ""}-${connection?.port || ""}`} className="stack" onSubmit={(event) => saveConnection(side, event)}>
+        <p>IMAP uses a server name and port. Each mailbox row asks for that user’s username and password. Confirm signs in with those credentials. IMAP cannot list mailboxes, so addresses stay manual.</p>
         <div className="fields">
           <label>IMAP server
             <input name="host" placeholder="imap.example.com" defaultValue={connection?.host || ""} />
@@ -344,7 +356,7 @@ export default function ProjectPage() {
             </div>
           ) : null}
           {tab === "source" && sourceType === "imap" ? (
-            <p className="note">IMAP cannot list mailboxes. Add each source address. Add the destination address separately if it is different. IMAP carries mail only.</p>
+            <p className="note">IMAP cannot list mailboxes. Add each source address, then enter that mailbox username and password on its row. Add the destination address separately if it is different. IMAP copies mail only. Contacts and calendar are not on an IMAP source.</p>
           ) : null}
           <form className="stack" onSubmit={(event) => addUsers(tab, event)}>
             <label>Mailbox addresses
@@ -362,6 +374,7 @@ export default function ProjectPage() {
                   <div className="user-main">
                     <Mark status={user.status} />
                     <input
+                      key={`${tab}-${user.email}`}
                       defaultValue={user.email}
                       aria-label={`${tab} email`}
                       onBlur={(event) => saveEmail(tab, user.email, event.target.value.trim().toLowerCase())}
@@ -371,13 +384,14 @@ export default function ProjectPage() {
                   </div>
                   {tab === "source" && sourceType === "imap" ? (
                     <form className="fields" onSubmit={(event) => saveImapSecret(user.email, event)}>
-                      <label>IMAP username
-                        <input name="username" defaultValue={user.source_username || user.email} />
+                      <p className="note">Enter this mailbox user’s username and password. Confirm signs in as this user.</p>
+                      <label>This mailbox username
+                        <input name="username" defaultValue={user.source_username || user.email} required />
                       </label>
-                      <label>IMAP password
-                        <input name="password" type="password" placeholder={user.has_password ? "Password saved" : "Password"} />
+                      <label>This mailbox password
+                        <input name="password" type="password" placeholder={user.has_password ? "Password saved" : "This mailbox password"} />
                       </label>
-                      <div><button type="submit" className="secondary">Save mailbox password</button></div>
+                      <div><button type="submit" className="secondary">Save this mailbox username and password</button></div>
                     </form>
                   ) : null}
                   {user.note ? <p className="note">{user.note}</p> : null}
@@ -433,7 +447,9 @@ export default function ProjectPage() {
             <p>
               {sourceType === "imap"
                 ? "Pre-stage copies IMAP mail last changed more than 30 days ago. Full copies current mail and skips unchanged messages. Contacts and calendar are not on the IMAP source, so a user is not marked done after mail copy."
-                : "Pre-stage copies mail, contacts, and calendar items last changed more than 30 days ago, and OneDrive files when OneDrive is included. Full copies what is current and skips items that have not changed."}
+                : sourceType === "exchange"
+                  ? "Pre-stage copies Exchange mail, contacts, and calendar items last changed more than 30 days ago. Full copies what is current and skips items that have not changed. Exchange does not include OneDrive."
+                  : "Pre-stage copies mail, contacts, and calendar items last changed more than 30 days ago, and OneDrive files when OneDrive is included. Full copies what is current and skips items that have not changed."}
             </p>
             <div className="row">
               <button onClick={() => startJob("prestage")}>Pre-stage</button>
