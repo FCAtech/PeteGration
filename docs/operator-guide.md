@@ -63,3 +63,13 @@ Microsoft 365 to Microsoft 365 copies contacts and calendar with mailbox import 
 ## Done
 
 A user is done when every in-scope item is at the destination or listed as failed with a fix. On a default Microsoft 365 job, that includes mail, contacts, calendar, and OneDrive.
+
+## Logs
+
+The Run tab has two logs.
+
+The transfer log updates about every 15 seconds. It shows bytes transferred. For Microsoft 365, PeteGration reads the source mailbox item sizes, and the OneDrive used size when OneDrive is included, then shows the percentage of that size. Pre-stage can finish below 100 percent because items from the last 30 days wait for Full.
+
+The error log is separate. It records the step, user, Microsoft status, request path, Microsoft response, and the stack. Secrets, tokens, and upload links are removed. Copy the error log and paste it when you ask for help. The same error log is on the Source and Destination tabs after Confirm.
+
+On-premises Exchange is not connected in this version, so its mailbox size is not read yet and those runs have no percentage. IMAP does not report mailbox size, so those runs have no percentage.

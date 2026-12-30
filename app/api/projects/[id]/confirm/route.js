@@ -1,6 +1,7 @@
 import { viewer, json } from "../../../../../lib/auth.js";
 import { sql } from "../../../../../lib/db.js";
 import { confirmUser } from "../../../../../lib/jobs.js";
+import { writeLog } from "../../../../../lib/log.js";
 
 export async function POST(request, { params }) {
   const identity = await viewer(request);
@@ -18,6 +19,14 @@ export async function POST(request, { params }) {
       "update mailbox_users set status = 'bad', error_what = $4, error_fix = $5 where project_id = $1 and side = $2 and email = $3",
       [id, side, email, what, fix],
     );
+    await writeLog(id, "", "error", {
+      step: "confirm connection",
+      side,
+      user: email,
+      message: what,
+      fix,
+      path: project.source_type,
+    });
     return json({ status: "bad", what, fix });
   }
   const result = await confirmUser(id, side, email);
