@@ -13,7 +13,7 @@ export default function CustomersPage() {
     const response = await fetch(`/api/customers?q=${encodeURIComponent(query)}`);
     const data = await response.json();
     if (!response.ok) {
-      setError(data.error || "Could not load customers.");
+      setError([data.error || "Could not load customers.", data.fix].filter(Boolean).join(" "));
       return;
     }
     setCustomers(data.customers || []);
@@ -34,7 +34,7 @@ export default function CustomersPage() {
     });
     const data = await response.json();
     if (!response.ok) {
-      setError(data.error || "Could not create the customer.");
+      setError([data.error || "Could not create the customer.", data.fix].filter(Boolean).join(" "));
       return;
     }
     window.location.href = `/customers/${data.id}`;
@@ -42,26 +42,59 @@ export default function CustomersPage() {
 
   return (
     <main>
-      <h1>PeteGration</h1>
-      <h2>Customers</h2>
-      <p>Signed in as {viewer || "…"}. Choose a customer, or create one. Each customer’s connections and runs stay with that customer.</p>
-      <form className="row" onSubmit={(event) => { event.preventDefault(); load(q); }}>
-        <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search customers" />
-        <button type="submit" className="secondary">Search</button>
-      </form>
-      <form className="row" onSubmit={createCustomer}>
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="New customer name" />
-        <button type="submit">Create customer</button>
-      </form>
-      {error ? <p className="error">{error}</p> : null}
-      <ul className="list card">
-        {customers.length === 0 ? <li>No customers yet.</li> : null}
-        {customers.map((customer) => (
-          <li key={customer.id}>
-            <a href={`/customers/${customer.id}`}>{customer.name}</a>
-          </li>
-        ))}
-      </ul>
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">Customers</p>
+          <h1>Customers</h1>
+          <p className="lede">Signed in as {viewer || "…"}. Choose a customer, or create one. Each customer’s connections and runs stay with that customer.</p>
+        </div>
+      </div>
+      <div className="toolbar">
+        <section className="card">
+          <h2>Find a customer</h2>
+          <form className="row" onSubmit={(event) => { event.preventDefault(); load(q); }}>
+            <label style={{ flex: 1 }}>Search
+              <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search customers" />
+            </label>
+            <button type="submit" className="secondary">Search</button>
+          </form>
+        </section>
+        <section className="card">
+          <h2>Create a customer</h2>
+          <form className="row" onSubmit={createCustomer}>
+            <label style={{ flex: 1 }}>Customer name
+              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="New customer name" />
+            </label>
+            <button type="submit">Create customer</button>
+          </form>
+        </section>
+      </div>
+      {error ? <div className="banner error">{error}</div> : null}
+      <section className="card">
+        <h2>Customer list</h2>
+        {customers.length === 0 ? (
+          <div className="empty">
+            <strong>No customers yet.</strong>
+          </div>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {customers.map((customer) => (
+                <tr key={customer.id}>
+                  <td><a className="customer-link" href={`/customers/${customer.id}`}>{customer.name}</a></td>
+                  <td><a href={`/customers/${customer.id}`}>Open customer</a></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
     </main>
   );
 }
