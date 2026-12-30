@@ -57,3 +57,31 @@ export async function PATCH(request, { params }) {
   }
   return json({ ok: true, email: next });
 }
+
+export async function PUT(request, { params }) {
+  const identity = await viewer(request);
+  if (identity instanceof Response) return identity;
+  const { id: projectId } = await params;
+  const body = await request.json().catch(() => ({}));
+  const email = String(body.email || "").trim().toLowerCase();
+  const username = String(body.username || "").trim();
+  const password = String(body.password || "");
+  const row = (await sql(
+    "select source_password_enc from mailbox_users where project_id = $1 and side = 'source' and email = $2",
+    [projectId, email],
+  ))[0];
+  if (!row) return json({ error: "That address is not on this list.", fix: "Add the IMAP address, then save its username and password." }, 404);
+  if (!username) {
+    return json({ error: "The IMAP username is required.", fix: "Enter that mailbox username. Confirm signs in with this username and password." }, 400);
+  }
+  if (!password && !row.source_password_enc) {
+    return json({ error: "The IMAP password is required.", fix: "Enter that mailbox password. It is stored only for this customer and is not shown again." }, 400);
+  }
+  const { encryptSecret } = await import("../../../../../lib/crypto.js");
+  const secret = password ? await encryptSecret(password) : row.source_password_enc;
+  await sql(
+    "update mailbox_users set source_username = $3, source_password_enc = $4, status = 'unchecked', error_what = '', error_fix = '' where project_id = $1 and side = 'source' and email = $2",
+    [projectId, email, username, secret],
+  );
+  return json({ ok: true });
+}
