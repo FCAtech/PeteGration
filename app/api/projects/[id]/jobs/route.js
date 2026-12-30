@@ -1,6 +1,7 @@
 import { viewer, json } from "../../../../../lib/auth.js";
 import { sql } from "../../../../../lib/db.js";
 import { id } from "../../../../../lib/store.js";
+import { writeLog } from "../../../../../lib/log.js";
 
 export async function POST(request, { params }) {
   const identity = await viewer(request);
@@ -17,6 +18,9 @@ export async function POST(request, { params }) {
   if (maps.length === 0) return json({ error: "No users are mapped.", fix: "Map each source email to a destination email, then start the run." }, 400);
   const jobId = id();
   await sql("insert into jobs (id, project_id, mode, status) values ($1, $2, $3, 'running')", [jobId, projectId, mode]);
+  await writeLog(projectId, jobId, "progress", {
+    detail: `Started ${mode} for ${maps.length} user${maps.length === 1 ? "" : "s"}.`,
+  });
   for (const map of maps) {
     await sql(
       "insert into job_users (job_id, source_email, dest_email, status) values ($1, $2, $3, 'waiting')",

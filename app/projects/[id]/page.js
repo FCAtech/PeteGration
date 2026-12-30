@@ -13,6 +13,7 @@ export default function ProjectPage() {
   const [tab, setTab] = useState("source");
   const [error, setError] = useState("");
   const [job, setJob] = useState(null);
+  const [logs, setLogs] = useState({ progressLog: "", errorLog: "", job: null });
 
   async function load() {
     const response = await fetch(`/api/projects/${id}`);
@@ -22,6 +23,18 @@ export default function ProjectPage() {
       return;
     }
     setData(body);
+    await loadLogs();
+  }
+
+  async function loadLogs(jobId = "") {
+    const response = await fetch(`/api/projects/${id}/logs${jobId ? `?job=${encodeURIComponent(jobId)}` : ""}`);
+    const body = await response.json();
+    if (!response.ok) return;
+    setLogs({ progressLog: body.progressLog || "", errorLog: body.errorLog || "", job: body.job || null });
+    if (body.job) {
+      const status = await fetch(`/api/jobs/${body.job.id}`);
+      if (status.ok) setJob(await status.json());
+    }
   }
 
   useEffect(() => {
@@ -67,6 +80,7 @@ export default function ProjectPage() {
     const body = await response.json();
     if (!response.ok) {
       setError(`${body.error} ${body.fix || ""}`);
+      await loadLogs();
       return;
     }
     await load();
@@ -94,6 +108,7 @@ export default function ProjectPage() {
       });
       await load();
     }
+    await loadLogs();
   }
 
   async function saveMap(sourceEmail, destEmail) {
@@ -118,15 +133,34 @@ export default function ProjectPage() {
       return;
     }
     setTab("run");
+    const poll = setInterval(() => { loadLogs(body.id); }, 5000);
     let done = false;
-    while (!done) {
-      const tick = await fetch(`/api/jobs/${body.id}/run`, { method: "POST" });
-      const tickBody = await tick.json();
-      const status = await fetch(`/api/jobs/${body.id}`);
-      setJob(await status.json());
-      done = Boolean(tickBody.done);
+    try {
+      while (!done) {
+        const tick = await fetch(`/api/jobs/${body.id}/run`, { method: "POST" });
+        const tickBody = await tick.json();
+        await loadLogs(body.id);
+        done = Boolean(tickBody.done);
+      }
+    } finally {
+      clearInterval(poll);
+      await loadLogs(body.id);
+      await load();
     }
-    await load();
+  }
+
+  function copyText(text) {
+    navigator.clipboard.writeText(text || "");
+  }
+
+  function transferSummary() {
+    const current = logs.job;
+    if (!current) return "No transfer has started.";
+    const done = Number(current.bytes_done) || 0;
+    const total = Number(current.bytes_total) || 0;
+    const mb = (value) => value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : value < 1024 * 1024 * 1024 ? `${(value / (1024 * 1024)).toFixed(1)} MB` : `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (!total) return `${mb(done)} transferred. Source size is not available yet, so there is no percentage.`;
+    return `${mb(done)} transferred of ${mb(total)} (${Math.min(100, (done / total) * 100).toFixed(1)}%).`;
   }
 
   if (!data) return <main><p>{error || "Loading…"}</p></main>;
@@ -209,6 +243,10 @@ export default function ProjectPage() {
               </li>
             ))}
           </ul>
+          <h2>Error log</h2>
+          <p>Copy this log and paste it when you ask for help. Secrets and tokens are removed.</p>
+          <textarea className="log" readOnly rows={8} value={logs.errorLog} />
+          <button className="secondary" onClick={() => copyText(logs.errorLog)}>Copy error log</button>
         </section>
       ) : null}
 
@@ -251,7 +289,7 @@ export default function ProjectPage() {
           </div>
           {job ? (
             <ul className="list">
-              {job.users.map((user) => (
+              {(job.users || []).map((user) => (
                 <li key={user.source_email}>
                   <span>{user.source_email} → {user.dest_email}</span>
                   <span>{user.status}. Copied {user.copied}. Failed {user.failed}. {user.error_what} {user.error_fix}</span>
@@ -259,6 +297,15 @@ export default function ProjectPage() {
               ))}
             </ul>
           ) : null}
+          <p>{transferSummary()}</p>
+          <h2>Transfer log</h2>
+          <p>Updates about every 15 seconds while a copy runs, with the bytes transferred and the percentage when the source size is known.</p>
+          <textarea className="log" readOnly rows={8} value={logs.progressLog} />
+          <button className="secondary" onClick={() => copyText(logs.progressLog)}>Copy transfer log</button>
+          <h2>Error log</h2>
+          <p>Verbose errors for support. Secrets and tokens are removed. Copy this log and paste it when you ask for help.</p>
+          <textarea className="log" readOnly rows={10} value={logs.errorLog} />
+          <button className="secondary" onClick={() => copyText(logs.errorLog)}>Copy error log</button>
         </section>
       ) : null}
     </main>
