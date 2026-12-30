@@ -14,7 +14,8 @@ The operator guide is [docs/operator-guide.md](docs/operator-guide.md).
 - **Find source mailboxes** loads user mailboxes and shared mailboxes from a Microsoft 365 source. Exchange asks the server for a mailbox list when the account is allowed to list them. If listing is not available, addresses stay manual and the screen says why. IMAP cannot list mailboxes, so those addresses are entered by hand.
 - Confirm marks each address green or red. A red mark shows the failure and the fix.
 - Pre-stage copies items last changed more than 30 days ago. Full copies the current set and skips unchanged items.
-- Every mailbox copy includes mail, contacts, and calendar when the source has them. IMAP carries mail. If contacts or calendar are not on the IMAP source, that user says so and is not marked done.
+- Exchange copies mail, contacts, and calendar. IMAP copies mail only. Contacts and calendar are not on an IMAP source. If those items are missing, that user says so and is not marked done.
+- Microsoft 365 uses a separate app registration in each tenant, application permissions, and a client secret. The Source and Destination tabs link to the setup instructions.
 - The Run tab has a transfer log and a separate error log. Both can be copied or downloaded as CSV or plain text. For Microsoft 365, and for Exchange when the server reports mailbox size, the transfer log shows the percentage of that size. IMAP does not report mailbox size, so the log shows bytes transferred and says the percentage is unavailable.
 - **Show savings** reports mailboxes migrated, data migrated, the $17 license total, the $0.087 per GB egress cost, and the money saved.
 

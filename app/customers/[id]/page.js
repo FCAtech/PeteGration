@@ -81,7 +81,7 @@ export default function CustomerPage() {
             </select>
           </label>
         </div>
-        <p>A Microsoft 365 project includes OneDrive by default. You can turn that off on the project. Exchange and IMAP copy mailbox items only.</p>
+        <p>A Microsoft 365 project includes OneDrive by default. You can turn that off on the project. Exchange copies mail, contacts, and calendar. IMAP copies mail only. Contacts and calendar are not on an IMAP source.</p>
         <div><button type="submit">Create project</button></div>
       </form>
       {error ? <p className="error">{error}</p> : null}

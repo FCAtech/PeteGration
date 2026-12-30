@@ -51,8 +51,8 @@ export async function GET(request, { params }) {
     ? (await sql("select id, mode, status, bytes_done, bytes_total, size_note from jobs where id = $1 and project_id = $2", [jobId, id]))[0]
     : (await sql("select id, mode, status, bytes_done, bytes_total, size_note from jobs where project_id = $1 order by created_at desc limit 1", [id]))[0];
   return json({
-    progressLog: progress.map((row) => row.body).join("\n"),
-    errorLog: errors.map((row) => row.body).join("\n\n"),
+    progressLog: redact(progress.map((row) => row.body).join("\n")),
+    errorLog: redact(errors.map((row) => row.body).join("\n\n")),
     job: job || null,
   });
 }
