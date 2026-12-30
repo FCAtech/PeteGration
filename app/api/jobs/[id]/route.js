@@ -1,5 +1,6 @@
 import { viewer, json } from "../../../../lib/auth.js";
 import { sql } from "../../../../lib/db.js";
+import { redact } from "../../../../lib/log.js";
 
 export async function GET(request, { params }) {
   const identity = await viewer(request);
@@ -19,7 +20,7 @@ export async function GET(request, { params }) {
   return json({
     job,
     users,
-    progressLog: progress.map((row) => row.body).join("\n"),
-    errorLog: errors.map((row) => row.body).join("\n"),
+    progressLog: redact(progress.map((row) => row.body).join("\n")),
+    errorLog: redact(errors.map((row) => row.body).join("\n")),
   });
 }
